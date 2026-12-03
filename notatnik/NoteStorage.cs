@@ -4,78 +4,123 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace notatnik;
 
 public sealed class NoteStorage
 {
-    public const string DefaultFileName = "notatki.md";
-    private const string TimestampFormat = "yyyy-MM-dd HH:mm";
-    private const string HeaderSeparator = " \u2014 ";
+    private const string NotesFileName = "notatki.md";
+    private const string ProjectFileName = "notatnik.csproj";
 
-    private static readonly Encoding Utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+    private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
+    private static readonly Regex HeaderRegex = new(
+        @"^##\s+(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2})\s+—\s*(.*)$",
+        RegexOptions.Compiled);
 
     public string FilePath { get; }
 
     public NoteStorage(string? filePath = null)
     {
-        if (!string.IsNullOrWhiteSpace(filePath))
-        {
-            FilePath = filePath;
-        }
-        else
-        {
-            FilePath = Path.Combine(ResolveProjectDirectory(), DefaultFileName);
-        }
+        FilePath = string.IsNullOrWhiteSpace(filePath)
+            ? ResolveNotesFilePath()
+            : filePath;
     }
 
-    public List<Note> Load()
+    public static string ResolveNotesFilePath()
     {
-        if (!File.Exists(FilePath))
+        var baseDir = new DirectoryInfo(AppContext.BaseDirectory);
+        for (var dir = baseDir; dir is not null; dir = dir.Parent)
         {
-            return new List<Note>();
+            if (File.Exists(Path.Combine(dir.FullName, ProjectFileName)))
+            {
+                return Path.Combine(dir.FullName, NotesFileName);
+            }
         }
 
-        var lines = File.ReadAllLines(FilePath, Encoding.UTF8);
-        var notes = new List<Note>();
-        Note? currentNote = null;
+        var currentDir = Environment.CurrentDirectory;
+        if (File.Exists(Path.Combine(currentDir, ProjectFileName)))
+        {
+            return Path.Combine(currentDir, NotesFileName);
+        }
+
+        var nestedProjectDir = Path.Combine(currentDir, "notatnik");
+        if (File.Exists(Path.Combine(nestedProjectDir, ProjectFileName)))
+        {
+            return Path.Combine(nestedProjectDir, NotesFileName);
+        }
+
+        return Path.Combine(AppContext.BaseDirectory, NotesFileName);
+    }
+
+    public List<NoteEntry> LoadNotes()
+    {
+        var notes = new List<NoteEntry>();
+        if (!File.Exists(FilePath))
+        {
+            return notes;
+        }
+
+        var rawText = File.ReadAllText(FilePath, Encoding.UTF8);
+        var normalized = rawText.Replace("\r\n", "\n").Replace("\r", "\n");
+        var lines = normalized.Split('\n');
+
+        NoteEntry? current = null;
         var contentLines = new List<string>();
 
         foreach (var line in lines)
         {
-            if (TryParseHeader(line, out var timestamp, out var title))
+            var match = HeaderRegex.Match(line);
+            if (match.Success)
             {
-                if (currentNote is not null)
+                if (current is not null)
                 {
-                    FinalizeNote(currentNote, contentLines, stripSingleSeparatorLine: true);
-                    notes.Add(currentNote);
+                    FinalizeNote(current, contentLines);
+                    notes.Add(current);
                     contentLines.Clear();
                 }
 
-                currentNote = new Note
+                current = new NoteEntry
                 {
-                    Title = string.IsNullOrWhiteSpace(title) ? "Bez tytułu" : title,
-                    UpdatedAt = timestamp
+                    Timestamp = match.Groups[1].Value,
+                    Title = match.Groups[2].Value.Trim()
                 };
             }
-            else if (currentNote is not null)
+            else if (current is not null)
             {
                 contentLines.Add(line);
             }
         }
 
-        if (currentNote is not null)
+        if (current is not null)
         {
-            FinalizeNote(currentNote, contentLines, stripSingleSeparatorLine: false);
-            notes.Add(currentNote);
+            FinalizeNote(current, contentLines);
+            notes.Add(current);
         }
 
-        return notes
-            .OrderByDescending(n => n.UpdatedAt)
-            .ToList();
+        return notes;
     }
 
-    public void Save(IEnumerable<Note> notes)
+    public List<NoteEntry> AddNote(string title, string content, DateTime? timestamp = null)
+    {
+        var cleanTitle = NormalizeTitle(title);
+        var cleanContent = NormalizeContent(content);
+        var when = (timestamp ?? DateTime.Now).ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+
+        var entry = new NoteEntry
+        {
+            Timestamp = when,
+            Title = cleanTitle,
+            Content = cleanContent
+        };
+
+        var notes = LoadNotes();
+        notes.Insert(0, entry);
+        SaveNotes(notes);
+        return notes;
+    }
+
+    public void SaveNotes(IEnumerable<NoteEntry> notes)
     {
         var directory = Path.GetDirectoryName(FilePath);
         if (!string.IsNullOrEmpty(directory))
@@ -83,163 +128,58 @@ public sealed class NoteStorage
             Directory.CreateDirectory(directory);
         }
 
-        var orderedNotes = notes
-            .OrderByDescending(n => n.UpdatedAt)
-            .ToList();
+        var formattedEntries = notes.Select(FormatEntry).ToList();
+        var output = formattedEntries.Count == 0
+            ? string.Empty
+            : string.Join("\n\n", formattedEntries) + "\n";
 
-        var markdown = FormatMarkdown(orderedNotes);
-        var tempFilePath = FilePath + ".tmp";
-        File.WriteAllText(tempFilePath, markdown, Utf8NoBom);
-        File.Move(tempFilePath, FilePath, overwrite: true);
+        File.WriteAllText(FilePath, output, Utf8NoBom);
     }
 
-    private static string FormatMarkdown(IReadOnlyList<Note> notes)
+    public static string FormatEntry(NoteEntry note)
     {
-        if (notes.Count == 0)
+        var header = $"## {note.Timestamp} — {NormalizeTitle(note.Title)}";
+        var content = NormalizeContent(note.Content);
+
+        return string.IsNullOrEmpty(content)
+            ? header
+            : $"{header}\n{content}";
+    }
+
+    private static string NormalizeTitle(string? title)
+    {
+        if (string.IsNullOrWhiteSpace(title))
         {
             return string.Empty;
         }
 
-        var sb = new StringBuilder();
-        for (var i = 0; i < notes.Count; i++)
-        {
-            if (i > 0)
-            {
-                sb.Append("\n\n");
-            }
-
-            AppendEntry(sb, notes[i]);
-        }
-
-        sb.Append('\n');
-        return sb.ToString();
-    }
-
-    private static void AppendEntry(StringBuilder sb, Note note)
-    {
-        var cleanTitle = SanitizeTitle(note.Title);
-        var timestamp = note.UpdatedAt.ToString(TimestampFormat, CultureInfo.InvariantCulture);
-
-        sb.Append("## ");
-        sb.Append(timestamp);
-        sb.Append(HeaderSeparator);
-        sb.Append(cleanTitle);
-
-        var normalizedContent = (note.Content ?? string.Empty)
-            .Replace("\r\n", "\n")
-            .Replace('\r', '\n')
-            .TrimEnd('\n');
-
-        if (normalizedContent.Length > 0)
-        {
-            sb.Append('\n');
-            sb.Append(normalizedContent);
-        }
-    }
-
-    private static string SanitizeTitle(string? title)
-    {
-        if (string.IsNullOrWhiteSpace(title))
-        {
-            return "Bez tytułu";
-        }
-
-        var cleaned = title
+        return title
             .Replace("\r\n", " ")
-            .Replace('\n', ' ')
-            .Replace('\r', ' ')
+            .Replace("\r", " ")
+            .Replace("\n", " ")
             .Trim();
-
-        return string.IsNullOrWhiteSpace(cleaned) ? "Bez tytułu" : cleaned;
     }
 
-    private static void FinalizeNote(Note note, List<string> contentLines, bool stripSingleSeparatorLine)
+    private static string NormalizeContent(string? content)
     {
-        if (stripSingleSeparatorLine)
+        if (string.IsNullOrWhiteSpace(content))
         {
-            if (contentLines.Count > 0 && contentLines[^1].Length == 0)
-            {
-                contentLines.RemoveAt(contentLines.Count - 1);
-            }
-        }
-        else
-        {
-            while (contentLines.Count > 0 && contentLines[^1].Length == 0)
-            {
-                contentLines.RemoveAt(contentLines.Count - 1);
-            }
+            return string.Empty;
         }
 
-        note.Content = string.Join(Environment.NewLine, contentLines);
+        return content
+            .Replace("\r\n", "\n")
+            .Replace("\r", "\n")
+            .TrimEnd('\n');
     }
 
-    private static bool TryParseHeader(string line, out DateTime timestamp, out string title)
+    private static void FinalizeNote(NoteEntry note, List<string> lines)
     {
-        timestamp = default;
-        title = string.Empty;
-
-        if (!line.StartsWith("## ", StringComparison.Ordinal))
+        while (lines.Count > 0 && lines[^1].Length == 0)
         {
-            return false;
+            lines.RemoveAt(lines.Count - 1);
         }
 
-        const int dateStart = 3;
-        const int dateLength = 16; // yyyy-MM-dd HH:mm
-        const int separatorStart = dateStart + dateLength;
-
-        if (line.Length < separatorStart + 3)
-        {
-            return false;
-        }
-
-        var datePart = line.AsSpan(dateStart, dateLength);
-        if (!DateTime.TryParseExact(
-                datePart,
-                TimestampFormat,
-                CultureInfo.InvariantCulture,
-                DateTimeStyles.None,
-                out timestamp))
-        {
-            return false;
-        }
-
-        var separator = line.AsSpan(separatorStart, 3);
-        if (!separator.Equals(HeaderSeparator, StringComparison.Ordinal) &&
-            !separator.Equals(" \u2013 ", StringComparison.Ordinal) &&
-            !separator.Equals(" - ", StringComparison.Ordinal))
-        {
-            return false;
-        }
-
-        title = line[(separatorStart + 3)..].Trim();
-        return true;
-    }
-
-    private static string ResolveProjectDirectory()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null)
-        {
-            if (File.Exists(Path.Combine(dir.FullName, "notatnik.csproj")))
-            {
-                return dir.FullName;
-            }
-
-            dir = dir.Parent;
-        }
-
-        var currentDir = Directory.GetCurrentDirectory();
-        if (File.Exists(Path.Combine(currentDir, "notatnik.csproj")))
-        {
-            return currentDir;
-        }
-
-        var nestedProjectDir = Path.Combine(currentDir, "notatnik");
-        if (File.Exists(Path.Combine(nestedProjectDir, "notatnik.csproj")))
-        {
-            return nestedProjectDir;
-        }
-
-        return AppContext.BaseDirectory;
+        note.Content = string.Join("\n", lines);
     }
 }

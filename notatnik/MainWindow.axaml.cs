@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 
 namespace notatnik;
@@ -8,169 +10,98 @@ namespace notatnik;
 public partial class MainWindow : Window
 {
     private readonly NoteStorage _storage = new();
-    private readonly ObservableCollection<Note> _notes = new();
-    private Note? _selectedNote;
-    private bool _isUpdatingSelection;
+    private readonly ObservableCollection<NoteEntry> _notes = new();
 
     public MainWindow()
     {
         InitializeComponent();
+
         NotesListBox.ItemsSource = _notes;
-        LoadNotes();
+        FilePathTextBlock.Text = $"Plik notatek: {_storage.FilePath}";
+
+        AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
+
+        LoadNotesFromFile();
     }
 
-    private void LoadNotes()
+    private void OnWindowKeyDown(object? sender, KeyEventArgs e)
     {
-        try
+        if (e.KeyModifiers.HasFlag(KeyModifiers.Control) && (e.Key == Key.S || e.Key == Key.Enter))
         {
-            _notes.Clear();
-            foreach (var note in _storage.Load())
-            {
-                _notes.Add(note);
-            }
-
-            UpdateEmptyState();
-            StatusTextBlock.Text = $"Plik: {_storage.FilePath}";
-        }
-        catch (Exception ex)
-        {
-            StatusTextBlock.Text = $"Błąd wczytywania notatek: {ex.Message}";
+            SaveCurrentNote();
+            e.Handled = true;
         }
     }
 
-    private void NotesListBox_OnSelectionChanged(object? sender, SelectionChangedEventArgs e)
+    private void OnSaveClick(object? sender, RoutedEventArgs e)
     {
-        if (_isUpdatingSelection)
-        {
-            return;
-        }
-
-        _selectedNote = NotesListBox.SelectedItem as Note;
-        DeleteButton.IsEnabled = _selectedNote is not null;
-
-        if (_selectedNote is not null)
-        {
-            TitleTextBox.Text = _selectedNote.Title;
-            ContentTextBox.Text = _selectedNote.Content;
-            StatusTextBlock.Text = $"Wybrano: {_selectedNote.Title}";
-        }
+        SaveCurrentNote();
     }
 
-    private void NewNoteButton_OnClick(object? sender, RoutedEventArgs e)
+    private void SaveCurrentNote()
     {
-        _isUpdatingSelection = true;
-        NotesListBox.SelectedItem = null;
-        _isUpdatingSelection = false;
-
-        _selectedNote = null;
-        DeleteButton.IsEnabled = false;
-        TitleTextBox.Text = string.Empty;
-        ContentTextBox.Text = string.Empty;
-        TitleTextBox.Focus();
-        StatusTextBlock.Text = "Nowa notatka";
-    }
-
-    private void SaveButton_OnClick(object? sender, RoutedEventArgs e)
-    {
-        var rawTitle = (TitleTextBox.Text ?? string.Empty)
-            .Replace("\r\n", " ")
-            .Replace('\n', ' ')
-            .Replace('\r', ' ')
-            .Trim();
+        var title = TitleTextBox.Text?.Trim() ?? string.Empty;
         var content = ContentTextBox.Text ?? string.Empty;
 
-        if (string.IsNullOrWhiteSpace(rawTitle) && string.IsNullOrWhiteSpace(content))
+        if (string.IsNullOrWhiteSpace(title))
         {
-            StatusTextBlock.Text = "Wpisz tytuł lub treść, aby zapisać notatkę.";
+            StatusTextBlock.Text = "Wpisz tytuł notatki.";
             TitleTextBox.Focus();
             return;
         }
 
-        var title = string.IsNullOrWhiteSpace(rawTitle) ? "Bez tytułu" : rawTitle;
-        var now = DateTime.Now;
-
-        Note savedNote;
-        if (_selectedNote is null)
-        {
-            savedNote = new Note
-            {
-                Title = title,
-                Content = content,
-                UpdatedAt = now
-            };
-
-            _isUpdatingSelection = true;
-            _notes.Insert(0, savedNote);
-            NotesListBox.SelectedItem = savedNote;
-            _isUpdatingSelection = false;
-
-            _selectedNote = savedNote;
-        }
-        else
-        {
-            savedNote = _selectedNote;
-            savedNote.Title = title;
-            savedNote.Content = content;
-            savedNote.UpdatedAt = now;
-
-            var currentIndex = _notes.IndexOf(savedNote);
-            if (currentIndex > 0)
-            {
-                _isUpdatingSelection = true;
-                _notes.Move(currentIndex, 0);
-                NotesListBox.SelectedItem = savedNote;
-                _isUpdatingSelection = false;
-            }
-        }
-
-        TitleTextBox.Text = savedNote.Title;
-        DeleteButton.IsEnabled = true;
-        UpdateEmptyState();
-
         try
         {
-            _storage.Save(_notes);
-            StatusTextBlock.Text = $"Zapisano notatkę ({savedNote.UpdatedAt:HH:mm:ss}).";
+            var updatedNotes = _storage.AddNote(title, content);
+            ReplaceNotes(updatedNotes);
+
+            TitleTextBox.Text = string.Empty;
+            ContentTextBox.Text = string.Empty;
+            StatusTextBlock.Text = "Zapisano notatkę.";
+            TitleTextBox.Focus();
         }
         catch (Exception ex)
         {
-            StatusTextBlock.Text = $"Błąd zapisu do pliku: {ex.Message}";
+            StatusTextBlock.Text = $"Błąd zapisu: {ex.Message}";
         }
     }
 
-    private void DeleteButton_OnClick(object? sender, RoutedEventArgs e)
+    private void LoadNotesFromFile()
     {
-        if (_selectedNote is null)
-        {
-            return;
-        }
-
-        var noteToDelete = _selectedNote;
-
-        _isUpdatingSelection = true;
-        _notes.Remove(noteToDelete);
-        NotesListBox.SelectedItem = null;
-        _isUpdatingSelection = false;
-
-        _selectedNote = null;
-        DeleteButton.IsEnabled = false;
-        TitleTextBox.Text = string.Empty;
-        ContentTextBox.Text = string.Empty;
-        UpdateEmptyState();
-
         try
         {
-            _storage.Save(_notes);
-            StatusTextBlock.Text = "Usunięto notatkę.";
+            var loadedNotes = _storage.LoadNotes();
+            ReplaceNotes(loadedNotes);
+            StatusTextBlock.Text = string.Empty;
         }
         catch (Exception ex)
         {
-            StatusTextBlock.Text = $"Błąd zapisu po usunięciu: {ex.Message}";
+            StatusTextBlock.Text = $"Błąd odczytu: {ex.Message}";
+            UpdateListState();
         }
     }
 
-    private void UpdateEmptyState()
+    private void ReplaceNotes(IEnumerable<NoteEntry> notes)
     {
-        EmptyListTextBlock.IsVisible = _notes.Count == 0;
+        _notes.Clear();
+        foreach (var note in notes)
+        {
+            _notes.Add(note);
+        }
+
+        UpdateListState();
+    }
+
+    private void UpdateListState()
+    {
+        var count = _notes.Count;
+        EmptyStateTextBlock.IsVisible = count == 0;
+        NotesCountTextBlock.Text = count switch
+        {
+            0 => "0 notatek",
+            1 => "1 notatka",
+            int n when n % 10 is >= 2 and <= 4 && n % 100 is not (>= 12 and <= 14) => $"{n} notatki",
+            _ => $"{count} notatek"
+        };
     }
 }
