@@ -1,36 +1,29 @@
 using System;
-using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media;
+using notatnik.Models;
+using notatnik.Services;
 
 namespace notatnik;
 
 public partial class MainWindow : Window
 {
-    private readonly NoteStorage _storage = new();
+    private readonly NoteStorageService _storage;
     private readonly ObservableCollection<NoteEntry> _notes = new();
 
     public MainWindow()
     {
         InitializeComponent();
 
+        _storage = new NoteStorageService();
         NotesListBox.ItemsSource = _notes;
-        FilePathTextBlock.Text = $"Plik notatek: {_storage.FilePath}";
-
-        AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
+        FilePathTextBlock.Text = $"Plik: {_storage.FilePath}";
+        ToolTip.SetTip(FilePathTextBlock, _storage.FilePath);
 
         LoadNotesFromFile();
-    }
-
-    private void OnWindowKeyDown(object? sender, KeyEventArgs e)
-    {
-        if (e.KeyModifiers.HasFlag(KeyModifiers.Control) && (e.Key == Key.S || e.Key == Key.Enter))
-        {
-            SaveCurrentNote();
-            e.Handled = true;
-        }
     }
 
     private void OnSaveClick(object? sender, RoutedEventArgs e)
@@ -38,31 +31,52 @@ public partial class MainWindow : Window
         SaveCurrentNote();
     }
 
+    private void OnRefreshClick(object? sender, RoutedEventArgs e)
+    {
+        LoadNotesFromFile();
+        ShowStatus("Odświeżono listę notatek.", isError: false);
+    }
+
+    private void OnEditorKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter && e.KeyModifiers.HasFlag(KeyModifiers.Control))
+        {
+            e.Handled = true;
+            SaveCurrentNote();
+        }
+    }
+
     private void SaveCurrentNote()
     {
-        var title = TitleTextBox.Text?.Trim() ?? string.Empty;
+        var title = TitleTextBox.Text ?? string.Empty;
         var content = ContentTextBox.Text ?? string.Empty;
 
         if (string.IsNullOrWhiteSpace(title))
         {
-            StatusTextBlock.Text = "Wpisz tytuł notatki.";
+            ShowStatus("Podaj tytuł notatki.", isError: true);
             TitleTextBox.Focus();
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(content))
+        {
+            ShowStatus("Podaj treść notatki.", isError: true);
+            ContentTextBox.Focus();
             return;
         }
 
         try
         {
-            var updatedNotes = _storage.AddNote(title, content);
-            ReplaceNotes(updatedNotes);
-
+            _storage.AddNote(title, content);
             TitleTextBox.Text = string.Empty;
             ContentTextBox.Text = string.Empty;
-            StatusTextBlock.Text = "Zapisano notatkę.";
+            LoadNotesFromFile();
+            ShowStatus($"Zapisano notatkę (łącznie: {_notes.Count}).", isError: false);
             TitleTextBox.Focus();
         }
         catch (Exception ex)
         {
-            StatusTextBlock.Text = $"Błąd zapisu: {ex.Message}";
+            ShowStatus($"Błąd zapisu: {ex.Message}", isError: true);
         }
     }
 
@@ -70,38 +84,33 @@ public partial class MainWindow : Window
     {
         try
         {
-            var loadedNotes = _storage.LoadNotes();
-            ReplaceNotes(loadedNotes);
-            StatusTextBlock.Text = string.Empty;
+            var loaded = _storage.LoadNotes();
+            _notes.Clear();
+            foreach (var note in loaded)
+            {
+                _notes.Add(note);
+            }
+
+            NotesCountTextBlock.Text = $"({_notes.Count})";
+            EmptyStateTextBlock.IsVisible = _notes.Count == 0;
+            NotesListBox.IsVisible = _notes.Count > 0;
         }
         catch (Exception ex)
         {
-            StatusTextBlock.Text = $"Błąd odczytu: {ex.Message}";
-            UpdateListState();
+            ShowStatus($"Błąd odczytu pliku: {ex.Message}", isError: true);
         }
     }
 
-    private void ReplaceNotes(IEnumerable<NoteEntry> notes)
+    private void ShowStatus(string message, bool isError)
     {
-        _notes.Clear();
-        foreach (var note in notes)
+        StatusTextBlock.Text = message;
+        if (isError)
         {
-            _notes.Add(note);
+            StatusTextBlock.Foreground = Brushes.IndianRed;
         }
-
-        UpdateListState();
-    }
-
-    private void UpdateListState()
-    {
-        var count = _notes.Count;
-        EmptyStateTextBlock.IsVisible = count == 0;
-        NotesCountTextBlock.Text = count switch
+        else
         {
-            0 => "0 notatek",
-            1 => "1 notatka",
-            int n when n % 10 is >= 2 and <= 4 && n % 100 is not (>= 12 and <= 14) => $"{n} notatki",
-            _ => $"{count} notatek"
-        };
+            StatusTextBlock.ClearValue(TextBlock.ForegroundProperty);
+        }
     }
 }
