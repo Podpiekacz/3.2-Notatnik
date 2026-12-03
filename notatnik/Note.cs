@@ -1,7 +1,7 @@
 using System;
 using System.ComponentModel;
+using System.Globalization;
 using System.Runtime.CompilerServices;
-using System.Text.Json.Serialization;
 
 namespace notatnik;
 
@@ -54,10 +54,8 @@ public sealed class Note : INotifyPropertyChanged
         }
     }
 
-    [JsonIgnore]
-    public string FormattedUpdatedAt => UpdatedAt.ToString("dd.MM.yyyy HH:mm");
+    public string FormattedUpdatedAt => UpdatedAt.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
 
-    [JsonIgnore]
     public string ContentPreview
     {
         get

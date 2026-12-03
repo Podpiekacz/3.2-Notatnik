@@ -72,7 +72,11 @@ public partial class MainWindow : Window
 
     private void SaveButton_OnClick(object? sender, RoutedEventArgs e)
     {
-        var rawTitle = TitleTextBox.Text?.Trim() ?? string.Empty;
+        var rawTitle = (TitleTextBox.Text ?? string.Empty)
+            .Replace("\r\n", " ")
+            .Replace('\n', ' ')
+            .Replace('\r', ' ')
+            .Trim();
         var content = ContentTextBox.Text ?? string.Empty;
 
         if (string.IsNullOrWhiteSpace(rawTitle) && string.IsNullOrWhiteSpace(content))
