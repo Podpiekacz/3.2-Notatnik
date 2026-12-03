@@ -3,78 +3,83 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:local="using:notatnik"
-        mc:Ignorable="d" d:DesignWidth="900" d:DesignHeight="580"
-        Width="900" Height="580"
-        MinWidth="680" MinHeight="420"
+        mc:Ignorable="d" d:DesignWidth="860" d:DesignHeight="560"
         x:Class="notatnik.MainWindow"
-        Title="Notatnik">
+        Title="Notatnik"
+        Width="860"
+        Height="560"
+        MinWidth="640"
+        MinHeight="420"
+        WindowStartupLocation="CenterScreen">
 
-    <Grid ColumnDefinitions="280,*" Margin="16" ColumnSpacing="16">
-
-        <!-- Lewy panel: lista zapisanych notatek -->
-        <Border Grid.Column="0"
-                BorderThickness="1"
-                BorderBrush="#33888888"
-                CornerRadius="8"
-                Padding="12">
-            <Grid RowDefinitions="Auto,*,Auto" RowSpacing="10">
-                <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                    <TextBlock Text="Zapisane notatki"
-                               FontSize="16"
-                               FontWeight="SemiBold"
-                               VerticalAlignment="Center" />
-                    <Button Grid.Column="1"
-                            Content="Nowa"
-                            Click="OnNewNoteClick" />
-                </Grid>
-
-                <ListBox Grid.Row="1"
-                         x:Name="NotesListBox"
-                         SelectionChanged="OnNoteSelectionChanged">
-                    <ListBox.ItemTemplate>
-                        <DataTemplate x:DataType="local:Note">
-                            <StackPanel Spacing="2" Margin="0,4">
-                                <TextBlock Text="{Binding Title}"
-                                           FontWeight="SemiBold"
-                                           TextTrimming="CharacterEllipsis" />
-                                <TextBlock Text="{Binding Preview}"
-                                           FontSize="12"
-                                           Opacity="0.7"
-                                           TextTrimming="CharacterEllipsis" />
-                                <TextBlock Text="{Binding UpdatedAtFormatted}"
-                                           FontSize="11"
-                                           Opacity="0.55" />
-                            </StackPanel>
-                        </DataTemplate>
-                    </ListBox.ItemTemplate>
-                </ListBox>
-
-                <Button Grid.Row="2"
-                        x:Name="DeleteButton"
-                        Content="Usuń zaznaczoną"
-                        HorizontalAlignment="Stretch"
-                        HorizontalContentAlignment="Center"
-                        IsEnabled="False"
-                        Click="OnDeleteNoteClick" />
+    <Grid Margin="16" ColumnDefinitions="280,16,*">
+        <!-- Lista zapisanych notatek -->
+        <Grid Grid.Column="0" RowDefinitions="Auto,8,*">
+            <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
+                <TextBlock Grid.Column="0"
+                           Text="Zapisane notatki"
+                           FontSize="16"
+                           FontWeight="SemiBold"
+                           VerticalAlignment="Center" />
+                <Button Grid.Column="1"
+                        x:Name="NewNoteButton"
+                        Content="+ Nowa"
+                        Click="NewNoteButton_OnClick" />
             </Grid>
-        </Border>
 
-        <!-- Prawy panel: edytor notatki -->
-        <Grid Grid.Column="1" RowDefinitions="Auto,Auto,Auto,*,Auto" RowSpacing="8">
+            <Border Grid.Row="2"
+                    BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}"
+                    BorderThickness="1"
+                    CornerRadius="6"
+                    Padding="4">
+                <Grid>
+                    <ListBox x:Name="NotesListBox"
+                             SelectionMode="Single"
+                             SelectionChanged="NotesListBox_OnSelectionChanged"
+                             Background="Transparent">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="local:Note">
+                                <StackPanel Spacing="2" Margin="2,4">
+                                    <TextBlock Text="{Binding Title}"
+                                               FontWeight="SemiBold"
+                                               TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{Binding ContentPreview}"
+                                               FontSize="12"
+                                               Opacity="0.7"
+                                               TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{Binding FormattedUpdatedAt}"
+                                               FontSize="11"
+                                               Opacity="0.55" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+
+                    <TextBlock x:Name="EmptyListTextBlock"
+                               Text="Brak zapisanych notatek"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center"
+                               Opacity="0.6"
+                               IsHitTestVisible="False" />
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- Edytor notatki -->
+        <Grid Grid.Column="2" RowDefinitions="Auto,6,Auto,12,Auto,6,*,12,Auto">
             <TextBlock Grid.Row="0"
                        Text="Tytuł"
                        FontWeight="SemiBold" />
 
-            <TextBox Grid.Row="1"
+            <TextBox Grid.Row="2"
                      x:Name="TitleTextBox"
                      PlaceholderText="Wpisz tytuł notatki..." />
 
-            <TextBlock Grid.Row="2"
+            <TextBlock Grid.Row="4"
                        Text="Treść"
-                       FontWeight="SemiBold"
-                       Margin="0,6,0,0" />
+                       FontWeight="SemiBold" />
 
-            <TextBox Grid.Row="3"
+            <TextBox Grid.Row="6"
                      x:Name="ContentTextBox"
                      PlaceholderText="Wpisz treść notatki..."
                      AcceptsReturn="True"
@@ -82,22 +87,28 @@
                      VerticalContentAlignment="Top"
                      ScrollViewer.VerticalScrollBarVisibility="Auto" />
 
-            <Grid Grid.Row="4" ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="0,6,0,0">
+            <Grid Grid.Row="8" ColumnDefinitions="*,Auto">
                 <TextBlock Grid.Column="0"
                            x:Name="StatusTextBlock"
                            VerticalAlignment="Center"
+                           Margin="0,0,12,0"
                            Opacity="0.75"
                            TextTrimming="CharacterEllipsis" />
 
-                <Button Grid.Column="1"
-                        x:Name="SaveButton"
-                        Content="Zapisz"
-                        Classes="accent"
-                        Padding="20,8"
-                        HotKey="Ctrl+S"
-                        Click="OnSaveNoteClick" />
+                <StackPanel Grid.Column="1"
+                            Orientation="Horizontal"
+                            Spacing="8">
+                    <Button x:Name="DeleteButton"
+                            Content="Usuń"
+                            Click="DeleteButton_OnClick"
+                            IsEnabled="False" />
+                    <Button x:Name="SaveButton"
+                            Content="Zapisz"
+                            Classes="accent"
+                            HotKey="Ctrl+S"
+                            Click="SaveButton_OnClick" />
+                </StackPanel>
             </Grid>
         </Grid>
-
     </Grid>
 </Window>

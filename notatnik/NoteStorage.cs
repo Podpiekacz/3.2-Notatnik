@@ -1,12 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 
 namespace notatnik;
 
-public class NoteStorage
+public sealed class NoteStorage
 {
     private static readonly JsonSerializerOptions SerializerOptions = new()
     {
@@ -16,15 +17,17 @@ public class NoteStorage
 
     public string FilePath { get; }
 
-    public NoteStorage()
+    public NoteStorage(string? filePath = null)
     {
-        var baseDir = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        if (string.IsNullOrWhiteSpace(baseDir))
+        if (!string.IsNullOrWhiteSpace(filePath))
         {
-            baseDir = AppContext.BaseDirectory;
+            FilePath = filePath;
         }
-
-        FilePath = Path.Combine(baseDir, "Notatnik", "notes.json");
+        else
+        {
+            var appDataDir = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            FilePath = Path.Combine(appDataDir, "notatnik", "notes.json");
+        }
     }
 
     public List<Note> Load()
@@ -40,18 +43,23 @@ public class NoteStorage
             return new List<Note>();
         }
 
-        return JsonSerializer.Deserialize<List<Note>>(json, SerializerOptions) ?? new List<Note>();
+        var notes = JsonSerializer.Deserialize<List<Note>>(json, SerializerOptions) ?? new List<Note>();
+        return notes
+            .OrderByDescending(n => n.UpdatedAt)
+            .ToList();
     }
 
     public void Save(IEnumerable<Note> notes)
     {
         var directory = Path.GetDirectoryName(FilePath);
-        if (!string.IsNullOrWhiteSpace(directory))
+        if (!string.IsNullOrEmpty(directory))
         {
             Directory.CreateDirectory(directory);
         }
 
-        var json = JsonSerializer.Serialize(notes, SerializerOptions);
-        File.WriteAllText(FilePath, json);
+        var json = JsonSerializer.Serialize(notes.ToList(), SerializerOptions);
+        var tempFilePath = FilePath + ".tmp";
+        File.WriteAllText(tempFilePath, json);
+        File.Move(tempFilePath, FilePath, overwrite: true);
     }
 }
