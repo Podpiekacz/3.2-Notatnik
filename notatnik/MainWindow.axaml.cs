@@ -88,11 +88,20 @@ public partial class MainWindow : Window
             return;
         }
 
-        _storage.AddNote(title, content);
-        ClearForm();
-        LoadNotesFromFile();
-        ShowStatus($"Zapisano notatkę (łącznie: {_notes.Count}).", isError: false);
-        TitleTextBox.Focus();
+        try
+        {
+            _storage.AddNote(title, content);
+            ClearForm();
+            LoadNotesFromFile();
+            StatusText.Text = "Zapisano";
+            StatusText.ClearValue(TextBlock.ForegroundProperty);
+            TitleTextBox.Focus();
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = $"Nie udało się zapisać: {ex.Message}";
+            StatusText.Foreground = Brushes.IndianRed;
+        }
     }
 
     private void LoadNoteIntoForm(NoteEntry note)
@@ -134,14 +143,14 @@ public partial class MainWindow : Window
 
     private void ShowStatus(string message, bool isError)
     {
-        StatusTextBlock.Text = message;
+        StatusText.Text = message;
         if (isError)
         {
-            StatusTextBlock.Foreground = Brushes.IndianRed;
+            StatusText.Foreground = Brushes.IndianRed;
         }
         else
         {
-            StatusTextBlock.ClearValue(TextBlock.ForegroundProperty);
+            StatusText.ClearValue(TextBlock.ForegroundProperty);
         }
     }
 }
